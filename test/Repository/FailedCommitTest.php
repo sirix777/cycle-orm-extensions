@@ -14,7 +14,9 @@ use Cycle\ORM\Mapper\Mapper;
 use Cycle\ORM\ORM;
 use Cycle\ORM\Schema;
 use Cycle\ORM\SchemaInterface;
+use PDO;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use Sirix\Cycle\Extension\Exception\RepositoryPersistException;
 use Sirix\Cycle\Extension\Test\Repository\Fixture\Item;
 use Sirix\Cycle\Extension\Test\Repository\Fixture\ItemRepository;
@@ -99,8 +101,11 @@ final class FailedCommitTest extends TestCase
     private function failCommit(Item $item): void
     {
         $this->assertNotSaved($item);
-        // SQLite keeps the transaction open; other databases end it themselves.
-        $this->database->execute('ROLLBACK');
+        // SQLite keeps the transaction open. Through PDO, because before PHP 8.4 it does not notice a ROLLBACK in SQL.
+        $driver = $this->database->getDriver();
+        $pdo = (new ReflectionMethod($driver, 'getPDO'))->invoke($driver);
+        self::assertInstanceOf(PDO::class, $pdo);
+        $pdo->rollBack();
     }
 
     private function assertNotSaved(Item $item): void
