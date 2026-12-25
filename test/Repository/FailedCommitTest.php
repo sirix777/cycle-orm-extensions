@@ -39,7 +39,7 @@ final class FailedCommitTest extends TestCase
             'connections' => ['sqlite' => new SQLiteDriverConfig(new FileConnectionConfig($this->file), queryCache: false)],
         ]));
         $this->database = $manager->database();
-        $this->database->execute('PRAGMA foreign_keys = ON');
+        $this->checkForeignKeys();
         $this->database->execute('CREATE TABLE parents (id INTEGER PRIMARY KEY)');
         $this->database->execute('INSERT INTO parents VALUES (1)');
         $this->database->execute(
@@ -108,6 +108,7 @@ final class FailedCommitTest extends TestCase
         $this->repository->persistAndFlush($loaded);
 
         self::assertSame(['b'], $this->names());
+        $this->assertNotSaved(new Item('c', self::NO_PARENT));
     }
 
     public function testKeepsLoadedEntitiesAfterAFailedStatement(): void
@@ -127,6 +128,13 @@ final class FailedCommitTest extends TestCase
         $this->assertNotSaved($item);
         // SQLite keeps the transaction open, and a new connection ends it. This is the way the changelog describes.
         $this->database->getDriver()->disconnect();
+        $this->checkForeignKeys();
+    }
+
+    /** A setting of the connection: a new one starts without it. */
+    private function checkForeignKeys(): void
+    {
+        $this->database->execute('PRAGMA foreign_keys = ON');
     }
 
     private function assertNotSaved(Item $item): void
