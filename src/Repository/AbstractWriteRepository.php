@@ -85,9 +85,14 @@ abstract class AbstractWriteRepository extends AbstractReadRepository implements
     public function flush(): void
     {
         try {
-            $this->entityManager->run();
-        } catch (Throwable $e) {
-            throw new RepositoryPersistException($e->getMessage(), $e->getCode(), $e);
+            $error = $this->entityManager->run(false)->getLastError();
+        } catch (Throwable $error) {
+            // The COMMIT failed: Cycle would refuse all further work, and it already takes the entities for stored.
+            $this->entityManager->clean(true);
+        }
+
+        if ($error instanceof Throwable) {
+            throw new RepositoryPersistException($error->getMessage(), $error->getCode(), $error);
         }
     }
 }

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [5.1.1] - 2026-12-25
+
+### Fixed
+- A write repository works again after a failed COMMIT, for example because of a deferred constraint. Before, every later call failed with "Transaction began" until the process ended. After such a failure the ORM forgets all entities. To go on in the same process, keep this order:
+  1. End the transaction if the database left it open, as SQLite can. `DriverInterface::disconnect()` does that: the next query opens a new connection. `DatabaseInterface::rollback()` does not work here, because Cycle no longer counts the transaction.
+  2. Restore the settings of the connection before reading or writing. The new one starts without them: with SQLite, `PRAGMA foreign_keys` is off again, and wrong references would be stored without an error. This way is for SQLite in a file; a `:memory:` database is empty after `disconnect()`.
+  3. Only then load the entities again and change them. An entity that was read before step 1 can have values that were never committed, and Cycle would not write them again.
+  4. Create a new object instead of saving one again whose INSERT failed, if the database generates the ID. The old object keeps an ID that another row may have by now.
+
+
 ## [5.1.0] - 2026-11-21
 
 ### Added
