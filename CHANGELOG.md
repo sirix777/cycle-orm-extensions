@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [5.1.1] - 2026-12-25
+
+### Fixed
+- A write repository works again after a failed COMMIT, for example because of a deferred constraint. Before, every later call failed with "Transaction began" until the process ended. After such a failure the ORM forgets all entities, so load an entity again before changing it.
+
+
 ## [5.1.0] - 2026-11-21
 
 ### Added
