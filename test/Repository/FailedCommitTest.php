@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Sirix\Cycle\Extension\Test\Repository;
 
 use Cycle\Database\Config\DatabaseConfig;
-use Cycle\Database\Config\SQLite\MemoryConnectionConfig;
+use Cycle\Database\Config\SQLite\FileConnectionConfig;
 use Cycle\Database\Config\SQLiteDriverConfig;
 use Cycle\Database\DatabaseInterface;
 use Cycle\Database\DatabaseManager;
@@ -14,9 +14,7 @@ use Cycle\ORM\Mapper\Mapper;
 use Cycle\ORM\ORM;
 use Cycle\ORM\Schema;
 use Cycle\ORM\SchemaInterface;
-use PDO;
 use PHPUnit\Framework\TestCase;
-use ReflectionMethod;
 use Sirix\Cycle\Extension\Exception\RepositoryPersistException;
 use Sirix\Cycle\Extension\Test\Repository\Fixture\Item;
 use Sirix\Cycle\Extension\Test\Repository\Fixture\ItemRepository;
@@ -28,15 +26,17 @@ final class FailedCommitTest extends TestCase
     private const int PARENT = 1;
     private const int NO_PARENT = 99;
 
+    private string $file;
     private DatabaseInterface $database;
 
     private ItemRepository $repository;
 
     protected function setUp(): void
     {
+        $this->file = (string) tempnam(sys_get_temp_dir(), 'cycle');
         $manager = new DatabaseManager(new DatabaseConfig([
             'databases' => ['default' => ['connection' => 'sqlite']],
-            'connections' => ['sqlite' => new SQLiteDriverConfig(new MemoryConnectionConfig(), queryCache: false)],
+            'connections' => ['sqlite' => new SQLiteDriverConfig(new FileConnectionConfig($this->file), queryCache: false)],
         ]));
         $this->database = $manager->database();
         $this->database->execute('PRAGMA foreign_keys = ON');
@@ -66,6 +66,12 @@ final class FailedCommitTest extends TestCase
         $this->repository = $repository;
     }
 
+    protected function tearDown(): void
+    {
+        $this->database->getDriver()->disconnect();
+        unlink($this->file);
+    }
+
     public function testSavesAnotherEntityAfterAFailedCommit(): void
     {
         $this->failCommit(new Item('a', self::NO_PARENT));
@@ -86,6 +92,24 @@ final class FailedCommitTest extends TestCase
         self::assertSame(['a'], $this->names());
     }
 
+    public function testChangesAStoredEntityAfterAFailedCommit(): void
+    {
+        $item = new Item('a', self::PARENT);
+        $this->repository->persistAndFlush($item);
+        $item->name = 'b';
+        $item->parent = self::NO_PARENT;
+        $this->failCommit($item);
+
+        $loaded = $this->repository->findOne(['id' => $item->id]);
+        self::assertInstanceOf(Item::class, $loaded);
+        self::assertNotSame($item, $loaded);
+        self::assertSame(['a', self::PARENT], [$loaded->name, $loaded->parent]);
+        $loaded->name = 'b';
+        $this->repository->persistAndFlush($loaded);
+
+        self::assertSame(['b'], $this->names());
+    }
+
     public function testKeepsLoadedEntitiesAfterAFailedStatement(): void
     {
         $item = new Item('a', self::PARENT);
@@ -101,11 +125,8 @@ final class FailedCommitTest extends TestCase
     private function failCommit(Item $item): void
     {
         $this->assertNotSaved($item);
-        // SQLite keeps the transaction open. Through PDO, because before PHP 8.4 it does not notice a ROLLBACK in SQL.
-        $driver = $this->database->getDriver();
-        $pdo = (new ReflectionMethod($driver, 'getPDO'))->invoke($driver);
-        self::assertInstanceOf(PDO::class, $pdo);
-        $pdo->rollBack();
+        // SQLite keeps the transaction open, and a new connection ends it. This is the way the changelog describes.
+        $this->database->getDriver()->disconnect();
     }
 
     private function assertNotSaved(Item $item): void
